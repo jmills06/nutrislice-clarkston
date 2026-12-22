@@ -230,6 +230,34 @@ def payload_has_categories(payloads):
     return False
 
 
+def empty_week_problem(payload, monday):
+    """Say why a week with no parsed food is suspect, or None if truly empty.
+
+    Breaks and unpublished weeks come back as HTTP 200 with every date listed
+    and either no menu_items or only headers and "No School" markers. Anything
+    else that parses to nothing suggests the API changed shape, which must fail
+    the run rather than blank the board.
+    """
+    days = payload.get("days") if isinstance(payload, dict) else None
+    if not isinstance(days, list) or not all(isinstance(d, dict) for d in days):
+        return "no usable days[] list"
+    dates = {d.get("date") for d in days}
+    for offset in range(5):
+        iso = (monday + timedelta(days=offset)).isoformat()
+        if iso not in dates:
+            return "%s missing from days[]" % iso
+    for day in days:
+        items = day.get("menu_items")
+        if not isinstance(items, list):
+            return "%s has no menu_items[] list" % day.get("date")
+        for item in items:
+            if not isinstance(item, dict) or "food" not in item:
+                return "%s has a menu row with no food field" % day.get("date")
+            if item["food"]:
+                return "%s has food that did not parse" % day.get("date")
+    return None
+
+
 def local_today():
     if LOCAL_TZ is not None:
         return datetime.now(LOCAL_TZ).date()
@@ -309,9 +337,17 @@ def main():
         "%s x%d" % (k, v) for k, v in sorted(stations.items())) or "none")
 
     if total_days == 0:
-        log("ABORT: parsed zero days across both schools; leaving existing %s "
-            "untouched" % OUT_PATH)
-        return 1
+        # Normal during breaks and summer. Still write the file: a moving
+        # generated_utc is what tells the board that collection is alive.
+        for (school, meal, monday), payload in fetched.items():
+            problem = empty_week_problem(payload, monday)
+            if problem:
+                log("ABORT: parsed zero days, and %s %s week %s looks malformed "
+                    "(%s); leaving existing %s untouched"
+                    % (school, meal, monday.isoformat(), problem, OUT_PATH))
+                return 1
+        log("NOTE: no menus published for either week (school break?); "
+            "writing an empty menu file")
 
     out = {
         "generated_utc": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
