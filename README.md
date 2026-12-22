@@ -66,7 +66,10 @@ menus change rarely and the community guidance for this API asks that access be
 kept light.
 
 The run aborts without writing if any of the eight requests fail, or if zero
-days parse. A stale `menus.json` is better than a half-written one.
+days parse from a payload that looks malformed. A stale `menus.json` is better
+than a half-written one. When the API validly reports two empty weeks (winter
+break, summer), the run succeeds and writes a file with no days: the board shows
+"No menus published" and the timestamp keeps moving.
 
 Expect one small commit per day even when the menu has not changed:
 `menus.json` carries a `generated_utc` stamp, and the board reads it to notice
